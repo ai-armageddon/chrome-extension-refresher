@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ext-refresher</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: #0f1115;
+    color: #e6e8ec;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    border-bottom: 1px solid #232733;
+    position: sticky;
+    top: 0;
+    background: #0f1115;
+  }
+  h1 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .04em; }
+  .pill {
+    margin-left: auto;
+    font-size: 11px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid #232733;
+    background: #171b24;
+    color: #8b93a7;
+    white-space: nowrap;
+  }
+  .pill.on { color: #86efac; border-color: #24503a; background: #101c16; }
+  .pill.off { color: #fca5a5; border-color: #53272a; background: #1d1113; }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    border-bottom: 1px solid #232733;
+    flex-wrap: wrap;
+  }
+  input[type="text"] {
+    width: 220px;
+    padding: 6px 10px;
+    border-radius: 7px;
+    border: 1px solid #262b39;
+    background: #151925;
+    color: inherit;
+    font: inherit;
+    outline: none;
+  }
+  input[type="text"]:focus { border-color: #2563eb; }
+  .chk { display: flex; align-items: center; gap: 5px; color: #8b93a7; font-size: 12px; user-select: none; }
+  .chk input { accent-color: #2563eb; }
+  button {
+    padding: 6px 11px;
+    border-radius: 7px;
+    border: 1px solid #2a3245;
+    background: #1b2130;
+    color: #dbe1ee;
+    font: inherit;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { background: #232c40; border-color: #38445e; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary { background: #1d4ed8; border-color: #2563eb; color: #fff; }
+  button.primary:hover:not(:disabled) { background: #2563eb; }
+  button.icon { padding: 4px 8px; font-size: 12px; }
+  main { padding: 6px 8px 60px; }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: 8px;
+  }
+  .row:hover { background: #141926; }
+  .row.picked { background: #141c2e; }
+  .row.picked:hover { background: #182238; }
+  .row.disabled-ext .name, .row.disabled-ext .meta { opacity: .55; }
+  .section {
+    padding: 12px 10px 4px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: #6b7488;
+  }
+  .avatar {
+    width: 22px; height: 22px; flex: none;
+    border-radius: 6px;
+    display: grid; place-items: center;
+    font-size: 11px; font-weight: 800; color: #0b0e14;
+  }
+  .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
+  .meta { display: flex; align-items: center; gap: 6px; flex: none; }
+  .ver { color: #6b7488; font-size: 11px; }
+  .badge {
+    font-size: 9px; letter-spacing: .07em; font-weight: 700;
+    padding: 2px 5px; border-radius: 4px;
+    background: #2a2030; color: #d8b4fe; border: 1px solid #3b2a45;
+  }
+  .badge.self { background: #1a2434; color: #93c5fd; border-color: #2b3b52; }
+  .id { color: #5b6376; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .spacer { flex: 1 1 auto; }
+  .switch {
+    position: relative; flex: none;
+    width: 34px; height: 19px; padding: 0;
+    border-radius: 999px; border: 1px solid #2a3245;
+    background: #232838;
+    cursor: pointer;
+  }
+  .switch::after {
+    content: "";
+    position: absolute; top: 2px; left: 2px;
+    width: 13px; height: 13px;
+    border-radius: 50%;
+    background: #cbd5e1;
+    transition: left .12s ease;
+  }
+  .switch[aria-checked="true"] { background: #2563eb; border-color: #2563eb; }
+  .switch[aria-checked="true"]::after { left: 17px; background: #fff; }
+  .switch:disabled { opacity: .35; cursor: default; }
+  .empty { padding: 36px; text-align: center; color: #6b7488; }
+  footer {
+    position: fixed; left: 0; right: 0; bottom: 0;
+    padding: 8px 16px;
+    background: #0c0e13;
+    border-top: 1px solid #232733;
+    color: #8b93a7;
+    font-size: 12px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  footer.err { color: #fca5a5; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ext-refresher</h1>
+  <span id="bridge" class="pill">bridge: connecting…</span>
+</header>
+<div class="bar">
+  <input id="filter" type="text" placeholder="Filter by name or id…" autocomplete="off" spellcheck="false">
+  <label class="chk"><input type="checkbox" id="devOnly"> dev only</label>
+  <label class="chk"><input type="checkbox" id="selectAll"> select all</label>
+  <span class="spacer"></span>
+  <button id="reload" class="primary">↻ Refresh</button>
+  <button id="enable">Enable</button>
+  <button id="disable">Disable</button>
+</div>
+<main id="list"></main>
+<footer id="status">idle</footer>
+<script>
+'use strict';
+
+const $ = (sel) => document.querySelector(sel);
+const listEl = $('#list');
+const statusEl = $('#status');
+const bridgeEl = $('#bridge');
+const filterEl = $('#filter');
+const devOnlyEl = $('#devOnly');
+const selectAllEl = $('#selectAll');
+const btnReload = $('#reload');
+const btnEnable = $('#enable');
+const btnDisable = $('#disable');
+
+const SEL_KEY = 'extref.selected';
+
+let exts = [];
+let online = false;
+let selected = loadSelection();
+let lastSig = '';
+
+function loadSelection() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SEL_KEY) || '[]');
+    return new Set(Array.isArray(raw) ? raw.filter((id) => typeof id === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveSelection() {
+  try {
+    localStorage.setItem(SEL_KEY, JSON.stringify([...selected]));
+  } catch {}
+}
+
+function hue(id) {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 360;
+  return h;
+}
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function visible() {
+  const query = filterEl.value.trim().toLowerCase();
+  const list = exts.filter((ext) => {
+    if (devOnlyEl.checked && ext.installType !== 'development') return false;
+    if (!query) return true;
+    return (ext.name || '').toLowerCase().includes(query) || ext.id.toLowerCase().includes(query);
+  });
+  list.sort((a, b) => {
+    if (!!a.self !== !!b.self) return a.self ? -1 : 1;
+    const ad = a.installType === 'development' ? 0 : 1;
+    const bd = b.installType === 'development' ? 0 : 1;
+    if (ad !== bd) return ad - bd;
+    return (a.name || '').localeCompare(b.name || '');
+  });
+  return list;
+}
+
+function rowFor(ext) {
+  const row = el('div', 'row' + (ext.enabled ? '' : ' disabled-ext') + (selected.has(ext.id) ? ' picked' : ''));
+
+  const cb = el('input');
+  cb.type = 'checkbox';
+  cb.checked = selected.has(ext.id);
+  cb.disabled = !!ext.self;
+  if (ext.self) cb.title = 'This is the bridge — not controllable';
+  cb.addEventListener('change', () => {
+    if (cb.checked) selected.add(ext.id);
+    else selected.delete(ext.id);
+    saveSelection();
+    render();
+  });
+  row.append(cb);
+
+  const avatar = el('div', 'avatar', (ext.name || '?').trim().charAt(0).toUpperCase());
+  avatar.style.background = `hsl(${hue(ext.id)} 62% 64%)`;
+  row.append(avatar);
+
+  row.append(el('div', 'name', ext.name || ext.id));
+
+  const meta = el('div', 'meta');
+  meta.append(el('span', 'ver', 'v' + (ext.version || '?')));
+  if (ext.installType === 'development') meta.append(el('span', 'badge', 'DEV'));
+  if (ext.self) meta.append(el('span', 'badge self', 'BRIDGE'));
+  row.append(meta);
+
+  row.append(el('div', 'id', ext.id.slice(0, 8) + '…' + ext.id.slice(-4)));
+  row.append(el('div', 'spacer'));
+
+  const refresh = el('button', 'icon', '↻');
+  refresh.title = 'Refresh';
+  refresh.disabled = !ext.enabled || !!ext.self;
+  refresh.addEventListener('click', () => post('/api/reload', { ids: [ext.id] }, 'reload'));
+  row.append(refresh);
+
+  const toggle = el('button', 'switch');
+  toggle.type = 'button';
+  toggle.setAttribute('role', 'switch');
+  toggle.setAttribute('aria-checked', String(!!ext.enabled));
+  toggle.disabled = !!ext.self || (!ext.enabled && ext.mayEnable === false);
+  toggle.title = ext.enabled ? 'Disable' : 'Enable';
+  toggle.addEventListener('click', () =>
+    post('/api/toggle', { ids: [ext.id], enabled: !ext.enabled }, ext.enabled ? 'disable' : 'enable'));
+  row.append(toggle);
+
+  return row;
+}
+
+function render() {
+  const list = visible();
+  listEl.textContent = '';
+  if (!list.length) {
+    listEl.append(el('div', 'empty', exts.length ? 'No matching extensions.' : 'Waiting for the bridge extension…'));
+    selectAllEl.checked = false;
+    updateButtons();
+    return;
+  }
+  const picked = list.filter((ext) => selected.has(ext.id));
+  const rest = list.filter((ext) => !selected.has(ext.id));
+  if (picked.length) {
+    listEl.append(el('div', 'section', `Selected · ${picked.length}`));
+    for (const ext of picked) listEl.append(rowFor(ext));
+    if (rest.length) listEl.append(el('div', 'section', `Others · ${rest.length}`));
+  }
+  for (const ext of rest) listEl.append(rowFor(ext));
+  selectAllEl.checked = list.every((ext) => selected.has(ext.id) || ext.self);
+  updateButtons();
+}
+
+function updateButtons() {
+  const count = selected.size;
+  btnReload.textContent = count ? `↻ Refresh (${count})` : '↻ Refresh';
+  btnEnable.textContent = count ? `Enable (${count})` : 'Enable';
+  btnDisable.textContent = count ? `Disable (${count})` : 'Disable';
+  const off = count === 0 || !online;
+  btnReload.disabled = off;
+  btnEnable.disabled = off;
+  btnDisable.disabled = off;
+}
+
+async function post(path, body, label) {
+  try {
+    const res = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || res.statusText);
+    if (data.queued) statusEl.textContent = `Queued ${data.queued} × ${label}…`;
+    else if (data.skipped) statusEl.textContent = 'Skipped the bridge extension itself.';
+    else statusEl.textContent = 'Nothing to do.';
+    statusEl.classList.remove('err');
+    tick();
+  } catch (err) {
+    statusEl.textContent = 'Error: ' + err.message;
+    statusEl.classList.add('err');
+  }
+}
+
+function nameOf(id) {
+  const ext = exts.find((item) => item.id === id);
+  return ext ? ext.name : id.slice(0, 8);
+}
+
+function renderBridge() {
+  bridgeEl.textContent = online ? 'bridge online' : 'bridge offline — load bridge/ as unpacked';
+  bridgeEl.className = 'pill ' + (online ? 'on' : 'off');
+}
+
+function renderStatus(state) {
+  const bits = [];
+  if (!online) bits.push('bridge offline');
+  else if (state.pending) bits.push(`${state.pending} pending…`);
+  const latest = (state.results || [])[0];
+  if (latest) {
+    const errs = latest.results.filter((item) => !item.ok);
+    const okCount = latest.results.length - errs.length;
+    let line = `${new Date(latest.at).toLocaleTimeString()} · ${latest.type}: ${okCount}/${latest.results.length} ok`;
+    if (errs.length) line += ' — ' + errs.map((item) => `${nameOf(item.id)}: ${item.error}`).join('; ');
+    bits.push(line);
+  }
+  statusEl.textContent = bits.length ? bits.join(' · ') : 'idle';
+  statusEl.classList.toggle('err', !!(latest && latest.results.some((item) => !item.ok)));
+}
+
+async function tick() {
+  try {
+    const res = await fetch('/api/state', { cache: 'no-store' });
+    const state = await res.json();
+    online = !!(state.bridge && state.bridge.online);
+    const sig = JSON.stringify(state.exts) + '|' + state.pending + '|' + JSON.stringify((state.results || []).map((r) => r.cid));
+    if (sig !== lastSig) {
+      lastSig = sig;
+      exts = state.exts || [];
+      if (exts.length) {
+        let pruned = false;
+        for (const id of [...selected]) {
+          const ext = exts.find((item) => item.id === id);
+          if (!ext || ext.self) {
+            selected.delete(id);
+            pruned = true;
+          }
+        }
+        if (pruned) saveSelection();
+      }
+      render();
+    }
+    renderBridge();
+    renderStatus(state);
+    updateButtons();
+  } catch {
+    if (online) {
+      online = false;
+      renderBridge();
+      updateButtons();
+    }
+  }
+}
+
+filterEl.addEventListener('input', render);
+devOnlyEl.addEventListener('change', render);
+selectAllEl.addEventListener('change', () => {
+  const list = visible();
+  if (selectAllEl.checked) for (const ext of list) if (!ext.self) selected.add(ext.id);
+  else for (const ext of list) selected.delete(ext.id);
+  saveSelection();
+  render();
+});
+btnReload.addEventListener('click', () => post('/api/reload', { ids: [...selected] }, 'reload'));
+btnEnable.addEventListener('click', () => post('/api/toggle', { ids: [...selected], enabled: true }, 'enable'));
+btnDisable.addEventListener('click', () => post('/api/toggle', { ids: [...selected], enabled: false }, 'disable'));
+
+tick();
+setInterval(tick, 1000);
+</script>
+</body>
+</html>
