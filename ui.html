@@ -383,6 +383,20 @@ async function tick() {
   }
 }
 
+const isMac = navigator.platform.startsWith('Mac');
+const searchModifier = isMac ? 'Meta' : 'Control';
+filterEl.setAttribute('aria-keyshortcuts', `${searchModifier}+K ${searchModifier}+F`);
+
+document.addEventListener('keydown', (event) => {
+  const searchCombo = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  if (!searchCombo || event.altKey || event.shiftKey || event.isComposing || event.defaultPrevented) return;
+  const key = event.key.toLowerCase();
+  if (key !== 'k' && key !== 'f') return;
+  event.preventDefault();
+  filterEl.focus();
+  filterEl.select();
+});
+
 filterEl.addEventListener('input', render);
 devOnlyEl.addEventListener('change', render);
 selectAllEl.addEventListener('change', () => {
