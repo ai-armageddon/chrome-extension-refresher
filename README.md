@@ -1,0 +1,46 @@
+# ext-refresher
+
+A local dashboard for Chrome extensions. When you're working on several unpacked extensions, select the ones you're editing and refresh them together after a change. The dashboard remembers your selection the next time you open it.
+
+![Extension dashboard with Color Sampler and Layout Lens selected, a Refresh (2) button, and the bridge online](docs/media/dashboard.png)
+
+## Quick start
+
+You'll need Chrome, Node.js, and a local copy of this repository. The server uses only Node's built-in modules.
+
+1. From the repository root, start the server and leave it running.
+
+   ```sh
+   node server.js
+   ```
+
+2. In Chrome, open `chrome://extensions` and turn on **Developer mode**. Click **Load unpacked** and choose the [bridge directory](bridge/) inside this repository.
+3. Click **Ext Refresher Bridge** in Chrome's extensions menu or open the [local dashboard](http://127.0.0.1:4141/). When the header says **bridge online**, check an extension and click **Refresh**. The footer shows the latest result.
+
+## Keyboard demo
+
+Find an extension with **⌘F**, add it to your selection with **⌘K**, then open the actions menu again and run **Refresh**. On Windows, use **Ctrl** in place of **⌘**. The screenshots and demo use fictional extension data.
+
+![Six-step demo showing a search for Layout Lens, adding it to the selection, and refreshing it from the actions menu](docs/media/keyboard-demo.gif)
+
+| Action | macOS | Windows |
+| --- | --- | --- |
+| Open or close the actions menu | ⌘K | Ctrl+K |
+| Focus the extension filter and select its current text | ⌘F | Ctrl+F |
+| Move between available actions | ↑ / ↓ | ↑ / ↓ |
+| Run the highlighted action or the first available match | Enter | Enter |
+| Dismiss the menu | Esc | Esc |
+
+![Actions menu filtered to show Refresh, Enable, and Disable for two selected extensions](docs/media/actions.png)
+
+## Working with a selection
+
+- **Find an extension.** Filter by name or ID. Check **dev only** to show unpacked development extensions.
+- **Choose what to act on.** Check individual rows, or type an extension's name in the actions menu and choose **Add … to selection** or **Remove … from selection**. These commands change the dashboard selection. Filtering the list preserves your picks, including hidden ones.
+- **Refresh, enable, or disable.** The toolbar applies the action to the entire selection. For a single extension, use its row's **↻** button or on/off switch. Refresh briefly disables an enabled extension and enables it again. A selected extension that was disabled will end up enabled after a bulk refresh.
+
+## How it works
+
+The Node server listens on `127.0.0.1:4141`. The bridge reads the extension list through Chrome's `management` API, polls the server for queued actions, and reports results back to the dashboard. The server keeps the live inventory and recent results in memory. The dashboard saves selected extension IDs in the browser's local storage.
+
+If the header stays **bridge offline**, check that the server is running on port `4141` and that **Ext Refresher Bridge** is enabled in the Chrome profile you want to manage.
