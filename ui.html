@@ -137,11 +137,22 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   footer.err { color: #fca5a5; }
+  #commands {
+    width: min(440px, 92vw); padding: 16px; border-radius: 12px;
+    border: 1px solid #38445e; background: #151925; color: inherit;
+  }
+  #commands::backdrop { background: rgb(0 0 0 / 60%); }
+  #commands h2 { margin: 0 0 10px; font-size: 16px; }
+  #commandQuery { width: 100%; }
+  #commandList { display: grid; gap: 4px; margin-top: 8px; max-height: 48vh; overflow-y: auto; }
+  #commandList button { text-align: left; }
+  #commandList button:focus-visible { outline: 2px solid #60a5fa; outline-offset: -2px; }
 </style>
 </head>
 <body>
 <header>
   <h1>ext-refresher</h1>
+  <button id="openCommands" aria-haspopup="dialog">Actions</button>
   <span id="bridge" class="pill">bridge: connecting…</span>
 </header>
 <div class="bar">
@@ -154,6 +165,12 @@
   <button id="disable">Disable</button>
 </div>
 <main id="list"></main>
+<dialog id="commands" aria-labelledby="commandTitle">
+  <h2 id="commandTitle">Extension actions</h2>
+  <input id="commandQuery" type="text" aria-label="Filter actions" placeholder="Type an action or extension name…" autocomplete="off" autofocus>
+  <div id="commandList"></div>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
 <footer id="status">idle</footer>
 <script>
 'use strict';
@@ -168,6 +185,10 @@ const selectAllEl = $('#selectAll');
 const btnReload = $('#reload');
 const btnEnable = $('#enable');
 const btnDisable = $('#disable');
+const commands = $('#commands');
+const openCommands = $('#openCommands');
+const commandQuery = $('#commandQuery');
+const commandList = $('#commandList');
 
 const SEL_KEY = 'extref.selected';
 
@@ -301,6 +322,9 @@ function updateButtons() {
   btnReload.disabled = off;
   btnEnable.disabled = off;
   btnDisable.disabled = off;
+  for (const button of commandList.querySelectorAll('[data-toolbar]')) {
+    button.disabled = document.getElementById(button.dataset.toolbar).disabled;
+  }
 }
 
 async function post(path, body, label) {
@@ -370,6 +394,7 @@ async function tick() {
         if (pruned) saveSelection();
       }
       render();
+      if (commands.open) renderCommands();
     }
     renderBridge();
     renderStatus(state);
@@ -384,8 +409,74 @@ async function tick() {
 }
 
 const isMac = navigator.platform.startsWith('Mac');
-const searchModifier = isMac ? 'Meta' : 'Control';
-filterEl.setAttribute('aria-keyshortcuts', `${searchModifier}+K ${searchModifier}+F`);
+const modifier = isMac ? 'Meta' : 'Control';
+filterEl.setAttribute('aria-keyshortcuts', `${modifier}+F`);
+openCommands.setAttribute('aria-keyshortcuts', `${modifier}+K`);
+openCommands.textContent = isMac ? 'Actions ⌘K' : 'Actions Ctrl+K';
+
+function renderCommands() {
+  const query = commandQuery.value.trim().toLowerCase();
+  const focusedCommand = document.activeElement.dataset.command;
+  commandList.replaceChildren();
+
+  function addCommand(label, run, id, keywords = '') {
+    if (!`${label} ${keywords}`.toLowerCase().includes(query)) return;
+    const button = el('button', '', label);
+    button.dataset.command = id;
+    button.addEventListener('click', () => {
+      commands.close();
+      run();
+    });
+    commandList.append(button);
+    return button;
+  }
+
+  for (const [label, target] of [['Refresh', btnReload], ['Enable', btnEnable], ['Disable', btnDisable]]) {
+    const button = addCommand(`${label} selected extensions (${selected.size})`, () => target.click(), target.id);
+    if (button) {
+      button.dataset.toolbar = target.id;
+      button.disabled = target.disabled;
+    }
+  }
+  for (const ext of [...exts].sort((a, b) => (a.name || '').localeCompare(b.name || ''))) {
+    if (ext.self) continue;
+    const name = ext.name || ext.id;
+    const picked = selected.has(ext.id);
+    addCommand(picked ? `Remove ${name} from selection` : `Add ${name} to selection`, () => {
+      if (picked) selected.delete(ext.id);
+      else selected.add(ext.id);
+      saveSelection();
+      render();
+    }, ext.id, ext.id);
+  }
+  if (!commandList.childElementCount) commandList.append(el('div', 'empty', 'No matching actions.'));
+  if (focusedCommand) {
+    const previous = [...commandList.children].find(button => button.dataset.command === focusedCommand && !button.disabled);
+    (previous || commandQuery).focus();
+  }
+}
+
+function showCommands() {
+  commandQuery.value = '';
+  renderCommands();
+  commands.showModal();
+  commandQuery.focus();
+}
+openCommands.addEventListener('click', showCommands);
+commandQuery.addEventListener('input', renderCommands);
+commands.addEventListener('keydown', (event) => {
+  if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  const buttons = [...commandList.querySelectorAll('button:enabled')];
+  if (event.key === 'Enter' && event.target === commandQuery) {
+    event.preventDefault();
+    buttons[0]?.click();
+  } else if (buttons.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+    event.preventDefault();
+    const index = buttons.indexOf(event.target);
+    const next = event.key === 'ArrowDown' ? index + 1 : (index < 0 ? buttons.length : index) - 1;
+    buttons[(next + buttons.length) % buttons.length].focus();
+  }
+});
 
 document.addEventListener('keydown', (event) => {
   const searchCombo = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
@@ -393,8 +484,15 @@ document.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
   if (key !== 'k' && key !== 'f') return;
   event.preventDefault();
-  filterEl.focus();
-  filterEl.select();
+  if (event.repeat) return;
+  if (key === 'k') {
+    if (commands.open) commands.close();
+    else showCommands();
+  } else {
+    if (commands.open) commands.close();
+    filterEl.focus();
+    filterEl.select();
+  }
 });
 
 filterEl.addEventListener('input', render);
