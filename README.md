@@ -37,7 +37,7 @@ Find an extension with **⌘F**, add it to your selection with **⌘K**, then op
 ## Reading the list
 
 - **Two groups.** Unpacked extensions appear under **In development**. Everything else, including Chrome Web Store installs, appears under **Published**. Selected extensions move to the top of their group.
-- **Icons.** Each row shows the extension's own icon, or a **No icon** box if it doesn't have one.
+- **Icons.** Each row shows the extension's own icon, or a blank tile if it doesn't have one.
 - **Recent starts.** The time beside **↻** shows how long ago an extension last started, for up to 24 hours. It counts restarts made in `chrome://extensions` as well as here; hover over it to see which. Starts caused by opening Chrome aren't counted.
 
 ## Working with a selection
