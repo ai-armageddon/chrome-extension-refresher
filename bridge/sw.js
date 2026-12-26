@@ -3,8 +3,41 @@ const POLL_MS = 1000;
 
 let polling = false;
 let reports = [];
+let icons = [];
+let readingIcons = false;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Smallest icon that stays sharp in the dashboard, or the largest one there is.
+function iconUrl(ext) {
+  const sorted = [...(ext.icons || [])].sort((a, b) => a.size - b.size);
+  return (sorted.find((icon) => icon.size >= 64) || sorted.at(-1))?.url;
+}
+
+// Runs beside the poll loop so a slow icon can't hold up refreshes.
+async function readIcons(wanted) {
+  if (readingIcons) return;
+  readingIcons = true;
+  const items = [];
+  for (const { id, key } of wanted) {
+    const url = iconUrl(await chrome.management.get(id).catch(() => ({})));
+    items.push({ id, key, url });
+  }
+  try {
+    await chrome.offscreen.createDocument({
+      url: 'icons.html',
+      reasons: ['DOM_PARSER'],
+      justification: 'Draw extension icons to a canvas for the local dashboard',
+    });
+    const found = await Promise.race([chrome.runtime.sendMessage({ type: 'icons', items }), sleep(5000)]);
+    icons = found || items.map(({ id, key }) => ({ id, key, data: null }));
+  } catch (err) {
+    console.warn('Could not read icons', err);
+  } finally {
+    await chrome.offscreen.closeDocument().catch(() => {});
+    readingIcons = false;
+  }
+}
 
 async function getExtensions() {
   const all = await chrome.management.getAll();
@@ -18,6 +51,7 @@ async function getExtensions() {
       version: ext.version,
       enabled: ext.enabled,
       installType: ext.installType,
+      hasIcon: !!(ext.icons && ext.icons.length),
       mayDisable: ext.mayDisable,
       mayEnable: ext.mayEnable !== false,
     }));
@@ -52,7 +86,7 @@ async function poll() {
   polling = true;
   try {
     const exts = await getExtensions();
-    const body = { selfId: chrome.runtime.id, exts, reports };
+    const body = { selfId: chrome.runtime.id, exts, reports, icons };
     const res = await fetch(`${BASE}/api/bridge`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -61,11 +95,13 @@ async function poll() {
     });
     if (!res.ok) return;
     reports = [];
+    icons = icons.filter((icon) => !body.icons.includes(icon));
     const data = await res.json();
     for (const cmd of data.cmds || []) {
       const results = await execute(cmd);
       reports.push({ cid: cmd.cid, type: cmd.type, results });
     }
+    if (data.wantIcons?.length) readIcons(data.wantIcons);
   } catch {
     return;
   } finally {

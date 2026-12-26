@@ -106,9 +106,13 @@
   .count { color: var(--faint); font-weight: 400; font-variant-numeric: tabular-nums; }
   .avatar {
     width: 30px; height: 30px; flex: none;
-    border-radius: 8px;
+    object-fit: contain;
+  }
+  .avatar.waiting { border-radius: 8px; background: var(--raised); }
+  .avatar.no-icon {
     display: grid; place-items: center;
-    font-size: 14px; font-weight: 600; color: #000;
+    border-radius: 8px; border: 1px dashed #636366;
+    font-size: 8px; line-height: 1.1; text-align: center; color: var(--muted);
   }
   .name { min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .meta { display: flex; align-items: center; gap: 8px; flex: none; }
@@ -237,12 +241,6 @@ function saveSelection() {
   } catch {}
 }
 
-function hue(id) {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 360;
-  return h;
-}
-
 function el(tag, cls, text) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -328,6 +326,20 @@ function visible() {
   return search(list, filterEl.value, (ext) => ext.name || '', (ext) => ext.id);
 }
 
+function iconFor(ext) {
+  if (ext.icon) {
+    const img = el('img', 'avatar');
+    img.src = ext.icon;
+    img.alt = '';
+    img.decoding = 'sync';
+    return img;
+  }
+  const none = ext.hasIcon === false;
+  const box = el('div', 'avatar' + (none ? ' no-icon' : ' waiting'), none ? 'No icon' : '');
+  if (none) box.title = 'This extension has no icon';
+  return box;
+}
+
 function rowFor(ext) {
   const row = el('div', 'row' + (ext.enabled ? '' : ' disabled-ext') + (selected.has(ext.id) ? ' picked' : ''));
 
@@ -344,9 +356,7 @@ function rowFor(ext) {
   });
   row.append(cb);
 
-  const avatar = el('div', 'avatar', (ext.name || '?').trim().charAt(0).toUpperCase());
-  avatar.style.background = `hsl(${hue(ext.id)} 62% 64%)`;
-  row.append(avatar);
+  row.append(iconFor(ext));
 
   row.append(el('div', 'name', ext.name || ext.id));
 
@@ -443,6 +453,11 @@ function nameOf(id) {
 }
 
 function renderBridge() {
+  if (online && exts.some((ext) => ext.hasIcon === undefined)) {
+    bridgeEl.textContent = 'Reload the bridge in chrome://extensions to update it';
+    bridgeEl.className = 'pill';
+    return;
+  }
   bridgeEl.textContent = online ? 'Bridge online' : 'Bridge offline — load bridge/ as unpacked';
   bridgeEl.className = 'pill ' + (online ? 'on' : 'off');
 }

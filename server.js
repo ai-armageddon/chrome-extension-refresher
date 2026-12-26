@@ -18,7 +18,31 @@ const state = {
   queue: [],
   inflight: new Map(),
   results: [],
+  icons: new Map(),
 };
+
+// Changes when an icon may have, so the bridge only sends each one once.
+function iconKey(ext) {
+  return String(ext.version);
+}
+
+function storeIcons(list) {
+  for (const { id, key, data } of list) {
+    if (!ID_RE.test(id)) continue;
+    const base64 = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(data)?.[1];
+    // Keep failures too, so a broken icon isn't requested on every poll.
+    state.icons.set(id, { key, png: base64 ? Buffer.from(base64, 'base64') : null });
+  }
+  const installed = new Set(state.exts.map((ext) => ext.id));
+  for (const id of state.icons.keys()) if (!installed.has(id)) state.icons.delete(id);
+}
+
+function withIcon(ext) {
+  const icon = state.icons.get(ext.id);
+  if (!ext.hasIcon || !icon) return ext;
+  if (!icon.png) return { ...ext, hasIcon: false };
+  return { ...ext, icon: `/api/icon?id=${ext.id}&v=${encodeURIComponent(icon.key)}` };
+}
 
 function json(res, code, body) {
   res.writeHead(code, {
@@ -132,10 +156,21 @@ const server = http.createServer(async (req, res) => {
           lastSeen: state.lastSeen,
           selfId: state.selfId,
         },
-        exts: state.exts,
+        exts: state.exts.map(withIcon),
         pending: state.queue.length + state.inflight.size,
         results: state.results.slice(0, 8),
       });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/icon') {
+      const icon = state.icons.get(url.searchParams.get('id'));
+      if (!icon?.png) return json(res, 404, { ok: false, error: 'no icon' });
+      res.writeHead(200, {
+        'Content-Type': 'image/png',
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'private, max-age=86400',
+      });
+      return res.end(icon.png);
     }
 
     if (req.method === 'POST' && pathname === '/api/bridge') {
@@ -149,6 +184,7 @@ const server = http.createServer(async (req, res) => {
       state.lastSeen = Date.now();
       if (typeof body.selfId === 'string') state.selfId = body.selfId;
       if (Array.isArray(body.exts)) state.exts = body.exts;
+      if (Array.isArray(body.icons)) storeIcons(body.icons);
       if (Array.isArray(body.reports)) {
         for (const report of body.reports) {
           const cmd = state.inflight.get(report.cid);
@@ -168,7 +204,11 @@ const server = http.createServer(async (req, res) => {
         state.inflight.set(cmd.cid, cmd);
         cmds.push({ cid: cmd.cid, type: cmd.type, ids: cmd.ids });
       }
-      return json(res, 200, { ok: true, cmds });
+      const wantIcons = state.exts
+        .filter((ext) => ext.hasIcon && state.icons.get(ext.id)?.key !== iconKey(ext))
+        .slice(0, 20)
+        .map((ext) => ({ id: ext.id, key: iconKey(ext) }));
+      return json(res, 200, { ok: true, cmds, wantIcons });
     }
 
     if ((req.method === 'POST' || req.method === 'GET') && (pathname === '/api/reload' || pathname === '/api/toggle')) {
