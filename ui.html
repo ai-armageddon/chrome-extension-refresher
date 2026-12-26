@@ -123,6 +123,7 @@
     background: var(--raised); color: var(--muted);
   }
   .id { flex: none; color: var(--faint); font: 11px ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0; }
+  .ago { flex: none; margin-right: -8px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .spacer { flex: 1 1 auto; }
   .switch {
     position: relative; flex: none;
@@ -326,6 +327,18 @@ function visible() {
   return search(list, filterEl.value, (ext) => ext.name || '', (ext) => ext.id);
 }
 
+function agoText(at) {
+  const minutes = Math.floor((Date.now() - at) / 60_000);
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h ago`;
+  return '';
+}
+
+function updateAgo() {
+  for (const node of listEl.querySelectorAll('.ago')) node.textContent = agoText(Number(node.dataset.at));
+}
+
 function iconFor(ext) {
   if (ext.icon) {
     const img = el('img', 'avatar');
@@ -367,6 +380,14 @@ function rowFor(ext) {
 
   row.append(el('div', 'id', ext.id.slice(0, 8) + '…' + ext.id.slice(-4)));
   row.append(el('div', 'spacer'));
+
+  if (ext.enabled && ext.startedAt) {
+    const ago = el('span', 'ago', agoText(ext.startedAt));
+    ago.dataset.at = ext.startedAt;
+    ago.title = `Last started ${new Date(ext.startedAt).toLocaleString()}, `
+      + (ext.startedHere ? 'from ext-refresher' : 'outside ext-refresher');
+    row.append(ago);
+  }
 
   const refresh = el('button', 'icon', '↻');
   refresh.title = 'Refresh';
@@ -635,6 +656,7 @@ btnDisable.addEventListener('click', () => post('/api/toggle', { ids: [...select
 
 tick();
 setInterval(tick, 1000);
+setInterval(updateAgo, 10_000);
 </script>
 </body>
 </html>

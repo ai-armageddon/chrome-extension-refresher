@@ -23,7 +23,7 @@ const state = {
 
 // Changes when an icon may have, so the bridge only sends each one once.
 function iconKey(ext) {
-  return String(ext.version);
+  return `${ext.version}-${ext.startedAt || 0}`;
 }
 
 function storeIcons(list) {

@@ -4,7 +4,7 @@
   "version": "1.1.0",
   "description": "Relays reload/enable/disable requests from the ext-refresher local app to chrome.management.",
   "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
-  "permissions": ["management", "alarms", "offscreen"],
+  "permissions": ["management", "alarms", "offscreen", "storage"],
   "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
   "background": {
     "service_worker": "sw.js"

@@ -6,6 +6,35 @@ let reports = [];
 let icons = [];
 let readingIcons = false;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const bootedAt = Date.now();
+
+// Extension id -> { at, here }: when it last started, and whether this app did it.
+const startsReady = chrome.storage.local.get('starts').then(({ starts }) => starts || {});
+// chrome.storage.session empties when Chrome restarts, so this is the first run since then.
+const settledAt = chrome.storage.session.get('settledAt').then(async (saved) => {
+  if (saved.settledAt) return saved.settledAt;
+  await chrome.storage.session.set({ settledAt: bootedAt + 10_000 });
+  return bootedAt + 10_000;
+});
+
+async function recordStart(id, here) {
+  const at = Date.now();
+  const starts = await startsReady;
+  // Our own restarts also raise onEnabled; don't let that relabel them.
+  if (!here && starts[id]?.here && at - starts[id].at < 3000) return;
+  starts[id] = { at, here };
+  for (const key of Object.keys(starts)) if (at - starts[key].at > DAY_MS) delete starts[key];
+  await chrome.storage.local.set({ starts });
+}
+
+// Fires for restarts made anywhere, including the reload button in chrome://extensions.
+chrome.management.onEnabled.addListener(async (ext) => {
+  // Everything starts when Chrome does; that isn't a restart worth showing.
+  if (Date.now() < await settledAt) return;
+  recordStart(ext.id, false);
+});
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Smallest icon that stays sharp in the dashboard, or the largest one there is.
@@ -41,6 +70,7 @@ async function readIcons(wanted) {
 
 async function getExtensions() {
   const all = await chrome.management.getAll();
+  const starts = await startsReady;
   return all
     .filter((ext) => ext.type === 'extension')
     .map((ext) => ({
@@ -52,6 +82,8 @@ async function getExtensions() {
       enabled: ext.enabled,
       installType: ext.installType,
       hasIcon: !!(ext.icons && ext.icons.length),
+      startedAt: starts[ext.id]?.at,
+      startedHere: starts[ext.id]?.here,
       mayDisable: ext.mayDisable,
       mayEnable: ext.mayEnable !== false,
     }));
@@ -69,9 +101,13 @@ async function execute(cmd) {
           await sleep(300);
         }
         await chrome.management.setEnabled(id, true);
+        await recordStart(id, true);
       } else {
         const want = cmd.type === 'enable';
-        if (info.enabled !== want) await chrome.management.setEnabled(id, want);
+        if (info.enabled !== want) {
+          await chrome.management.setEnabled(id, want);
+          if (want) await recordStart(id, true);
+        }
       }
       out.push({ id, ok: true });
     } catch (err) {
