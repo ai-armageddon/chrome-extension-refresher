@@ -3,6 +3,7 @@
   "name": "Ext Refresher Bridge",
   "version": "1.0.0",
   "description": "Relays reload/enable/disable requests from the ext-refresher local app to chrome.management.",
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
   "permissions": ["management", "alarms"],
   "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
   "background": {
