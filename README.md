@@ -27,6 +27,7 @@ Find an extension with **⌘F**, add it to your selection with **⌘K**, then op
 | --- | --- | --- |
 | Open or close the actions menu | ⌘K | Ctrl+K |
 | Focus the extension filter and select its current text | ⌘F | Ctrl+F |
+| Refresh the selected extensions | ⌘Enter | Ctrl+Enter |
 | Move between available actions | ↑ / ↓ | ↑ / ↓ |
 | Run the highlighted action or the first available match | Enter | Enter |
 | Dismiss the menu | Esc | Esc |
@@ -35,7 +36,7 @@ Find an extension with **⌘F**, add it to your selection with **⌘K**, then op
 
 ## Working with a selection
 
-- **Find an extension.** Filter by name or ID. Check **dev only** to show unpacked development extensions.
+- **Find an extension.** Filter by name or ID. If no name matches what you typed, small typos are forgiven, so `layuot` still finds Layout Lens. The actions menu works the same way. Check **dev only** to show unpacked development extensions.
 - **Choose what to act on.** Check individual rows, or type an extension's name in the actions menu and choose **Add … to selection** or **Remove … from selection**. These commands change the dashboard selection. Filtering the list preserves your picks, including hidden ones.
 - **Refresh, enable, or disable.** The toolbar applies the action to the entire selection. For a single extension, use its row's **↻** button or on/off switch. Refresh briefly disables an enabled extension and enables it again. A selected extension that was disabled will end up enabled after a bulk refresh.
 
