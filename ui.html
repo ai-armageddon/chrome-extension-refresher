@@ -607,8 +607,10 @@ filterEl.addEventListener('input', render);
 devOnlyEl.addEventListener('change', render);
 selectAllEl.addEventListener('change', () => {
   const list = visible();
-  if (selectAllEl.checked) for (const ext of list) if (!ext.self) selected.add(ext.id);
-  else for (const ext of list) selected.delete(ext.id);
+  for (const ext of list) {
+    if (selectAllEl.checked && !ext.self) selected.add(ext.id);
+    else selected.delete(ext.id);
+  }
   saveSelection();
   render();
 });
