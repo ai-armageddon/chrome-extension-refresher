@@ -351,7 +351,6 @@ function rowFor(ext) {
 
   const meta = el('div', 'meta');
   meta.append(el('span', 'ver', 'v' + (ext.version || '?')));
-  if (ext.installType === 'development') meta.append(el('span', 'badge', 'Dev'));
   if (ext.self) meta.append(el('span', 'badge', 'Bridge'));
   row.append(meta);
 
@@ -378,6 +377,7 @@ function rowFor(ext) {
 }
 
 function addSection(title, items) {
+  if (!items.length) return;
   const heading = el('h2', 'section', title);
   heading.append(el('span', 'count', items.length));
   const group = el('div', 'group');
@@ -394,14 +394,10 @@ function render() {
     updateButtons();
     return;
   }
-  const picked = list.filter((ext) => selected.has(ext.id));
-  const rest = list.filter((ext) => !selected.has(ext.id));
-  if (picked.length) {
-    addSection('Selected', picked);
-    if (rest.length) addSection('Others', rest);
-  } else {
-    addSection('Extensions', rest);
-  }
+  const pickedFirst = [...list].sort((a, b) => selected.has(b.id) - selected.has(a.id));
+  const isDev = (ext) => ext.installType === 'development';
+  addSection('In development', pickedFirst.filter(isDev));
+  addSection('Published', pickedFirst.filter((ext) => !isDev(ext)));
   selectAllEl.checked = list.every((ext) => selected.has(ext.id) || ext.self);
   updateButtons();
 }
