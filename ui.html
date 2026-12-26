@@ -49,6 +49,20 @@
   .pill.off::before { background: var(--bad); }
   .bar { display: flex; align-items: center; gap: 8px 14px; padding-block: 0 14px; flex-wrap: wrap; }
   .bar button { margin-left: -6px; }
+  /* Fixed height: it changes as you type and must not move the list. */
+  .hints {
+    display: flex; align-items: center; gap: 18px;
+    max-width: 940px; height: 32px; margin: -4px auto 0; padding: 0 24px 10px;
+    color: var(--muted); font-size: 12px; white-space: nowrap;
+    overflow-x: auto; scrollbar-width: none;
+  }
+  .hint { display: flex; align-items: center; gap: 6px; flex: none; }
+  .hint span { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+  kbd {
+    padding: 1px 6px; border-radius: 5px;
+    background: var(--raised); color: var(--text);
+    font: inherit; font-size: 11px;
+  }
   input[type="text"] {
     width: 260px;
     padding: 8px 14px;
@@ -88,6 +102,7 @@
   button.icon:hover:not(:disabled) { background: var(--raised); color: var(--text); }
   :is(button, input[type="checkbox"]):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   main { padding-block: 8px 72px; }
+  .row { scroll-margin: 170px 0 48px; }
   .group { background: var(--card); border-radius: 14px; overflow: hidden; }
   .row { position: relative; display: flex; align-items: center; gap: 13px; padding: 10px 16px; }
   .row + .row::before {
@@ -97,6 +112,7 @@
   }
   .row:hover { background: #1d1d1f; }
   .row.picked { background: #252527; }
+  .top:has(#filter:focus) ~ main .row.cursor { box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 55%); border-radius: 14px; }
   .row.disabled-ext :is(.avatar, .name, .meta) { opacity: .5; }
   .section {
     display: flex; align-items: baseline; gap: 8px;
@@ -175,7 +191,7 @@
   #commandList .empty { padding: 28px; }
   @media (max-width: 700px) {
     .id { display: none; }
-    header, .bar, main { padding-inline: 14px; }
+    header, .bar, .hints, main { padding-inline: 14px; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
@@ -197,6 +213,7 @@
   <button id="enable">Enable</button>
   <button id="disable">Disable</button>
 </div>
+<div id="hints" class="hints" role="group" aria-label="Keyboard shortcuts"></div>
 </div>
 <main id="list"></main>
 <dialog id="commands" aria-labelledby="commandTitle">
@@ -222,6 +239,7 @@ const selectAllEl = $('#selectAll');
 const btnReload = $('#reload');
 const btnEnable = $('#enable');
 const btnDisable = $('#disable');
+const hintsEl = $('#hints');
 const commands = $('#commands');
 const openCommands = $('#openCommands');
 const commandQuery = $('#commandQuery');
@@ -233,6 +251,9 @@ let exts = [];
 let online = false;
 let selected = loadSelection();
 let lastSig = '';
+let cursorId = null; // The row Enter acts on while the filter is focused.
+let lifted = new Set(); // Rows shown at the top of their group.
+let lastHints = '';
 
 function loadSelection() {
   try {
@@ -360,7 +381,9 @@ function iconFor(ext) {
 }
 
 function rowFor(ext) {
-  const row = el('div', 'row' + (ext.enabled ? '' : ' disabled-ext') + (selected.has(ext.id) ? ' picked' : ''));
+  const row = el('div', 'row' + (ext.enabled ? '' : ' disabled-ext') + (selected.has(ext.id) ? ' picked' : '')
+    + (ext.id === cursorId ? ' cursor' : ''));
+  row.dataset.id = ext.id;
 
   const cb = el('input');
   cb.type = 'checkbox';
@@ -425,6 +448,9 @@ function addSection(title, items) {
 
 function render() {
   const list = visible();
+  const searching = !!filterEl.value.trim();
+  if (!list.some((ext) => ext.id === cursorId)) cursorId = null;
+  if (searching && !cursorId) cursorId = list.find((ext) => !ext.self)?.id ?? null;
   listEl.textContent = '';
   if (!list.length) {
     listEl.append(el('div', 'empty', exts.length ? 'No matching extensions.' : 'Waiting for the bridge extension…'));
@@ -432,7 +458,10 @@ function render() {
     updateButtons();
     return;
   }
-  const pickedFirst = [...list].sort((a, b) => selected.has(b.id) - selected.has(a.id));
+  // Rows stay put while searching or using the arrow keys, so picking one doesn't move the next.
+  if (searching) lifted = new Set();
+  else if (!cursorId) lifted = new Set(selected);
+  const pickedFirst = [...list].sort((a, b) => lifted.has(b.id) - lifted.has(a.id));
   const isDev = (ext) => ext.installType === 'development';
   addSection('In development', pickedFirst.filter(isDev));
   addSection('Published', pickedFirst.filter((ext) => !isDev(ext)));
@@ -449,9 +478,45 @@ function updateButtons() {
   btnReload.disabled = off;
   btnEnable.disabled = off;
   btnDisable.disabled = off;
+  renderHints();
   for (const button of commandList.querySelectorAll('[data-toolbar]')) {
     button.disabled = document.getElementById(button.dataset.toolbar).disabled;
   }
+}
+
+// Turn everything on unless it's all on already.
+function willTurnOn() {
+  return exts.some((ext) => selected.has(ext.id) && !ext.enabled);
+}
+
+function renderHints() {
+  const list = visible().filter((ext) => !ext.self);
+  const typing = document.activeElement === filterEl;
+  const [cmd, alt, shift] = isMac ? ['⌘', '⌥', '⇧'] : ['Ctrl ', 'Alt ', 'Shift '];
+  const hints = [];
+  if (!typing) hints.push([`${cmd}F`, 'Search']);
+  const current = typing && list.find((ext) => ext.id === cursorId);
+  if (typing && list.length > 1) hints.push(['↑ ↓', 'Move']);
+  if (current) hints.push(['↵', `${selected.has(current.id) ? 'Deselect' : 'Select'} ${current.name || current.id}`]);
+  if (list.length) {
+    const all = list.every((ext) => selected.has(ext.id));
+    hints.push([`${shift}↵`, `${all ? 'Deselect' : 'Select'} all ${list.length}`]);
+  }
+  if (selected.size && online) {
+    const shown = list.filter((ext) => selected.has(ext.id)).length;
+    const hidden = selected.size - shown;
+    const count = selected.size + (hidden ? ` (${hidden} not shown)` : '');
+    hints.push([`${cmd}↵`, `Refresh ${count}`], [`${alt}↵`, `Turn ${willTurnOn() ? 'on' : 'off'} ${count}`]);
+  }
+  if (typing && filterEl.value) hints.push(['Esc', 'Clear search']);
+  const sig = JSON.stringify(hints);
+  if (sig === lastHints) return;
+  lastHints = sig;
+  hintsEl.replaceChildren(...hints.map(([keys, label]) => {
+    const hint = el('div', 'hint');
+    hint.append(el('kbd', '', keys), el('span', '', label));
+    return hint;
+  }));
 }
 
 async function post(path, body, label) {
@@ -544,6 +609,7 @@ const isMac = navigator.platform.startsWith('Mac');
 const modifier = isMac ? 'Meta' : 'Control';
 filterEl.setAttribute('aria-keyshortcuts', `${modifier}+F`);
 openCommands.setAttribute('aria-keyshortcuts', `${modifier}+K`);
+selectAllEl.setAttribute('aria-keyshortcuts', 'Shift+Enter');
 btnReload.setAttribute('aria-keyshortcuts', `${modifier}+Enter`);
 btnReload.title = `Refresh selected (${isMac ? '⌘Enter' : 'Ctrl+Enter'})`;
 openCommands.textContent = isMac ? 'Actions ⌘K' : 'Actions Ctrl+K';
@@ -620,10 +686,55 @@ commands.addEventListener('keydown', (event) => {
   }
 });
 
-function refreshSelected() {
-  if (!btnReload.disabled) return btnReload.click();
-  statusEl.textContent = online ? 'Nothing selected to refresh.' : 'Cannot refresh: bridge offline.';
+function runOnSelected(button) {
+  if (!button.disabled) return button.click();
+  statusEl.textContent = online ? 'Nothing selected.' : 'Bridge offline.';
 }
+
+function moveCursor(step) {
+  const rows = [...listEl.querySelectorAll('.row')].filter((row) => !row.querySelector('input').disabled);
+  if (!rows.length) return;
+  const index = rows.findIndex((row) => row.dataset.id === cursorId);
+  const next = index < 0 ? (step > 0 ? 0 : rows.length - 1) : (index + step + rows.length) % rows.length;
+  rows[index]?.classList.remove('cursor');
+  rows[next].classList.add('cursor');
+  rows[next].scrollIntoView({ block: 'nearest' });
+  cursorId = rows[next].dataset.id;
+  renderHints();
+}
+
+filterEl.addEventListener('keydown', (event) => {
+  if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    moveCursor(event.key === 'ArrowDown' ? 1 : -1);
+  } else if (event.key === 'Enter' && cursorId && !event.repeat) {
+    event.preventDefault();
+    if (!selected.delete(cursorId)) selected.add(cursorId);
+    saveSelection();
+    render();
+  } else if (event.key === 'Escape') {
+    filterEl.value = '';
+    cursorId = null;
+    render();
+  }
+});
+filterEl.addEventListener('focus', renderHints);
+filterEl.addEventListener('blur', () => {
+  if (!filterEl.value.trim()) cursorId = null;
+  renderHints();
+});
+
+// Shift+Enter picks every result; Alt+Enter turns the picked ones on or off.
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' || event.ctrlKey || event.metaKey || event.isComposing) return;
+  if (event.altKey === event.shiftKey || (event.shiftKey && commands.open)) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  if (event.shiftKey) return selectAllEl.click();
+  if (commands.open) commands.close();
+  runOnSelected(willTurnOn() ? btnEnable : btnDisable);
+});
 
 document.addEventListener('keydown', (event) => {
   const combo = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
@@ -637,7 +748,7 @@ document.addEventListener('keydown', (event) => {
     else showCommands();
   } else if (key === 'enter') {
     if (commands.open) commands.close();
-    refreshSelected();
+    runOnSelected(btnReload);
   } else {
     if (commands.open) commands.close();
     filterEl.focus();
@@ -645,7 +756,10 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
-filterEl.addEventListener('input', render);
+filterEl.addEventListener('input', () => {
+  cursorId = null;
+  render();
+});
 devOnlyEl.addEventListener('change', render);
 selectAllEl.addEventListener('change', () => {
   const list = visible();

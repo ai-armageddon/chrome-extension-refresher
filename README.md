@@ -19,31 +19,38 @@ You'll need Chrome, Node.js, and a local copy of this repository. The server use
 
 ## Keyboard demo
 
-Find an extension with **⌘F**, add it to your selection with **⌘K**, then open the actions menu again and run **Refresh**. On Windows, use **Ctrl** in place of **⌘**. The screenshots and demo use fictional extension data.
+Press **⌘F** and type part of a name. **Enter** selects the highlighted result and **⇧Enter** selects them all. Then **⌘Enter** refreshes your selection, or **⌥Enter** turns it on or off. The table below has the Windows keys. The screenshots and demo use fictional extension data.
 
-![Six-step demo showing a misspelled search finding Layout Lens, adding it to the selection, and refreshing it from the actions menu](docs/media/keyboard-demo.gif)
+![Six-step demo: searching for la, selecting both results with Shift+Enter, turning them off, refreshing them, and clearing the search](docs/media/keyboard-demo.gif)
 
 | Action | macOS | Windows |
 | --- | --- | --- |
 | Open or close the actions menu | ⌘K | Ctrl+K |
 | Focus the extension filter and select its current text | ⌘F | Ctrl+F |
+| Move through the results, from the filter | ↑ / ↓ | ↑ / ↓ |
+| Select or deselect the highlighted result, from the filter | Enter | Enter |
+| Select or deselect every result | ⇧Enter | Shift+Enter |
 | Refresh the selected extensions | ⌘Enter | Ctrl+Enter |
-| Move between available actions | ↑ / ↓ | ↑ / ↓ |
+| Turn the selected extensions on, or off if they're all on | ⌥Enter | Alt+Enter |
+| Clear the filter | Esc | Esc |
+| Move between actions in the menu | ↑ / ↓ | ↑ / ↓ |
 | Run the highlighted action or the first available match | Enter | Enter |
 | Dismiss the menu | Esc | Esc |
+
+The row under the filter shows which shortcuts work right now and what each one will do, including how many selected extensions the current filter is hiding.
 
 ![Actions menu filtered to show Refresh, Enable, and Disable for two selected extensions](docs/media/actions.png)
 
 ## Reading the list
 
-- **Two groups.** Unpacked extensions appear under **In development**. Everything else, including Chrome Web Store installs, appears under **Published**. Selected extensions move to the top of their group.
+- **Two groups.** Unpacked extensions appear under **In development**. Everything else, including Chrome Web Store installs, appears under **Published**. Selected extensions move to the top of their group when you aren't searching.
 - **Icons.** Each row shows the extension's own icon, or a blank tile if it doesn't have one.
 - **Recent starts.** The time beside **↻** shows how long ago an extension last started, for up to 24 hours. It counts restarts made in `chrome://extensions` as well as here; hover over it to see which. Starts caused by opening Chrome aren't counted.
 
 ## Working with a selection
 
 - **Find an extension.** Filter by name or ID. If no name matches what you typed, small typos are forgiven, so `layuot` still finds Layout Lens. The actions menu works the same way. Check **Dev only** to show unpacked development extensions.
-- **Choose what to act on.** Check individual rows, or type an extension's name in the actions menu and choose **Add … to selection** or **Remove … from selection**. These commands change the dashboard selection. Filtering the list preserves your picks, including hidden ones.
+- **Choose what to act on.** Check individual rows, use the keyboard shortcuts above, or type an extension's name in the actions menu and choose **Add … to selection** or **Remove … from selection**. These commands change the dashboard selection. Filtering the list preserves your picks, including hidden ones.
 - **Refresh, enable, or disable.** The toolbar applies the action to the entire selection. For a single extension, use its row's **↻** button or on/off switch. Refresh briefly disables an enabled extension and enables it again. A selected extension that was disabled will end up enabled after a bulk refresh.
 
 ## Updating
