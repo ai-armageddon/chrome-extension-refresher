@@ -123,8 +123,9 @@
   .switch {
     position: relative; flex: none;
     width: 40px; height: 24px; padding: 0;
-    background: #48484a;
+    background: #6e4a4c;
   }
+  .switch:hover:not(:disabled) { background: #7d5557; }
   .switch::after {
     content: "";
     position: absolute; top: 2px; left: 2px;
@@ -134,7 +135,7 @@
     box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
     transition: left .18s ease;
   }
-  .switch[aria-checked="true"], .switch[aria-checked="true"]:hover:not(:disabled) { background: #0a84ff; }
+  .switch[aria-checked="true"], .switch[aria-checked="true"]:hover:not(:disabled) { background: var(--good); }
   .switch[aria-checked="true"]::after { left: 18px; }
   .empty { padding: 72px 24px; text-align: center; color: var(--muted); }
   footer {
