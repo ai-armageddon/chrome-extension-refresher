@@ -119,6 +119,19 @@
     margin: 0; padding: 26px 4px 10px;
     font-size: 17px; font-weight: 600; letter-spacing: -.016em;
   }
+  .bridge-group { background: #10203a; box-shadow: inset 0 0 0 1px rgb(100 170 255 / 28%); }
+  .bridge-group .row:hover { background: transparent; }
+  .bridge-group :is(.ver, .id) { color: #8fa9cf; }
+  .restart { flex: none; background: #2f6fd0; }
+  .restart:hover:not(:disabled) { background: #3d7ee0; }
+  .restart.busy { display: flex; align-items: center; gap: 8px; opacity: .85; }
+  .restart.busy::before {
+    content: "";
+    width: 12px; height: 12px;
+    border: 2px solid rgb(255 255 255 / 35%); border-top-color: #fff; border-radius: 50%;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(1turn); } }
   .count { color: var(--faint); font-weight: 400; font-variant-numeric: tabular-nums; }
   .avatar {
     width: 30px; height: 30px; flex: none;
@@ -132,11 +145,6 @@
   .name { min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .meta { display: flex; align-items: center; gap: 8px; flex: none; }
   .ver { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-  .badge {
-    font-size: 11px; font-weight: 500;
-    padding: 1px 8px; border-radius: 999px;
-    background: var(--raised); color: var(--muted);
-  }
   .id { flex: none; color: var(--faint); font: 11px ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0; }
   .ago { flex: none; margin-right: -8px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .spacer { flex: 1 1 auto; }
@@ -249,6 +257,7 @@ const SEL_KEY = 'extref.selected';
 
 let exts = [];
 let online = false;
+let bridge = {};
 let selected = loadSelection();
 let lastSig = '';
 let cursorId = null; // The row Enter acts on while the filter is focused.
@@ -388,15 +397,13 @@ function rowFor(ext) {
   const cb = el('input');
   cb.type = 'checkbox';
   cb.checked = selected.has(ext.id);
-  cb.disabled = !!ext.self;
-  if (ext.self) cb.title = 'This is the bridge — not controllable';
   cb.addEventListener('change', () => {
     if (cb.checked) selected.add(ext.id);
     else selected.delete(ext.id);
     saveSelection();
     render();
   });
-  row.append(cb);
+  if (!ext.self) row.append(cb);
 
   row.append(iconFor(ext));
 
@@ -404,11 +411,17 @@ function rowFor(ext) {
 
   const meta = el('div', 'meta');
   meta.append(el('span', 'ver', 'v' + (ext.version || '?')));
-  if (ext.self) meta.append(el('span', 'badge', 'Bridge'));
   row.append(meta);
 
   row.append(el('div', 'id', ext.id.slice(0, 8) + '…' + ext.id.slice(-4)));
   row.append(el('div', 'spacer'));
+
+  if (ext.self) {
+    const restart = el('button', 'restart');
+    restart.addEventListener('click', restartBridge);
+    row.append(restart);
+    return row;
+  }
 
   if (ext.enabled && ext.startedAt) {
     const ago = el('span', 'ago', agoText(ext.startedAt));
@@ -420,7 +433,7 @@ function rowFor(ext) {
 
   const refresh = el('button', 'icon', '↻');
   refresh.title = 'Refresh';
-  refresh.disabled = !ext.enabled || !!ext.self;
+  refresh.disabled = !ext.enabled;
   refresh.addEventListener('click', () => post('/api/reload', { ids: [ext.id] }, 'reload'));
   row.append(refresh);
 
@@ -428,13 +441,28 @@ function rowFor(ext) {
   toggle.type = 'button';
   toggle.setAttribute('role', 'switch');
   toggle.setAttribute('aria-checked', String(!!ext.enabled));
-  toggle.disabled = !!ext.self || (!ext.enabled && ext.mayEnable === false);
+  toggle.disabled = !ext.enabled && ext.mayEnable === false;
   toggle.title = ext.enabled ? 'Disable' : 'Enable';
   toggle.addEventListener('click', () =>
     post('/api/toggle', { ids: [ext.id], enabled: !ext.enabled }, ext.enabled ? 'disable' : 'enable'));
   row.append(toggle);
 
   return row;
+}
+
+function updateRestartButton() {
+  const button = listEl.querySelector('.restart');
+  if (!button) return;
+  button.textContent = bridge.restarting ? 'Restarting…' : 'Restart Bridge';
+  button.classList.toggle('busy', !!bridge.restarting);
+  button.disabled = !online || !bridge.canRestart || !!bridge.restarting;
+  button.title = online && !bridge.canRestart ? 'Reload the bridge once in chrome://extensions to turn this on' : '';
+}
+
+async function restartBridge() {
+  bridge.restarting = true;
+  updateRestartButton();
+  await post('/api/restart-bridge', {}, 'bridge restart');
 }
 
 function addSection(title, items) {
@@ -462,9 +490,15 @@ function render() {
   if (searching) lifted = new Set();
   else if (!cursorId) lifted = new Set(selected);
   const pickedFirst = [...list].sort((a, b) => lifted.has(b.id) - lifted.has(a.id));
+  const self = list.find((ext) => ext.self);
+  if (self) {
+    const group = el('div', 'group bridge-group');
+    group.append(rowFor(self));
+    listEl.append(el('h2', 'section', 'Bridge'), group);
+  }
   const isDev = (ext) => ext.installType === 'development';
-  addSection('In development', pickedFirst.filter(isDev));
-  addSection('Published', pickedFirst.filter((ext) => !isDev(ext)));
+  addSection('In development', pickedFirst.filter((ext) => !ext.self && isDev(ext)));
+  addSection('Published', pickedFirst.filter((ext) => !ext.self && !isDev(ext)));
   selectAllEl.checked = list.every((ext) => selected.has(ext.id) || ext.self);
   updateButtons();
 }
@@ -479,6 +513,7 @@ function updateButtons() {
   btnEnable.disabled = off;
   btnDisable.disabled = off;
   renderHints();
+  updateRestartButton();
   for (const button of commandList.querySelectorAll('[data-toolbar]')) {
     button.disabled = document.getElementById(button.dataset.toolbar).disabled;
   }
@@ -528,7 +563,8 @@ async function post(path, body, label) {
     });
     const data = await res.json();
     if (!res.ok || !data.ok) throw new Error(data.error || res.statusText);
-    if (data.queued) statusEl.textContent = `Queued ${data.queued} × ${label}…`;
+    if (path === '/api/restart-bridge') statusEl.textContent = 'Restarting the bridge…';
+    else if (data.queued) statusEl.textContent = `Queued ${data.queued} × ${label}…`;
     else if (data.skipped) statusEl.textContent = 'Skipped the bridge extension itself.';
     else statusEl.textContent = 'Nothing to do.';
     statusEl.classList.remove('err');
@@ -545,7 +581,12 @@ function nameOf(id) {
 }
 
 function renderBridge() {
-  if (online && exts.some((ext) => ext.hasIcon === undefined)) {
+  if (bridge.restarting) {
+    bridgeEl.textContent = 'Bridge restarting…';
+    bridgeEl.className = 'pill';
+    return;
+  }
+  if (online && !bridge.canRestart) {
     bridgeEl.textContent = 'Reload the bridge in chrome://extensions to update it';
     bridgeEl.className = 'pill';
     return;
@@ -556,7 +597,8 @@ function renderBridge() {
 
 function renderStatus(state) {
   const bits = [];
-  if (!online) bits.push('bridge offline');
+  if (bridge.restarting) bits.push('Restarting the bridge…');
+  else if (!online) bits.push('bridge offline');
   else if (state.pending) bits.push(`${state.pending} pending…`);
   const latest = (state.results || [])[0];
   if (latest) {
@@ -574,7 +616,8 @@ async function tick() {
   try {
     const res = await fetch('/api/state', { cache: 'no-store' });
     const state = await res.json();
-    online = !!(state.bridge && state.bridge.online);
+    bridge = state.bridge || {};
+    online = !!bridge.online;
     const sig = JSON.stringify(state.exts) + '|' + state.pending + '|' + JSON.stringify((state.results || []).map((r) => r.cid));
     if (sig !== lastSig) {
       lastSig = sig;
@@ -692,7 +735,7 @@ function runOnSelected(button) {
 }
 
 function moveCursor(step) {
-  const rows = [...listEl.querySelectorAll('.row')].filter((row) => !row.querySelector('input').disabled);
+  const rows = [...listEl.querySelectorAll('.row')].filter((row) => row.querySelector('input'));
   if (!rows.length) return;
   const index = rows.findIndex((row) => row.dataset.id === cursorId);
   const next = index < 0 ? (step > 0 ? 0 : rows.length - 1) : (index + step + rows.length) % rows.length;

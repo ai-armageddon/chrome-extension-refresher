@@ -2,7 +2,7 @@
 
 A local dashboard for Chrome extensions. When you're working on several unpacked extensions, select the ones you're editing and refresh them together after a change. The dashboard remembers your selection the next time you open it.
 
-![Extension dashboard with separate In development and Published lists, Color Sampler and Layout Lens selected, and the bridge online](docs/media/dashboard.png)
+![Extension dashboard with a blue Bridge card, separate In development and Published lists, Color Sampler and Layout Lens selected, and the bridge online](docs/media/dashboard.png)
 
 ## Quick start
 
@@ -43,7 +43,8 @@ The row under the filter shows which shortcuts work right now and what each one 
 
 ## Reading the list
 
-- **Two groups.** Unpacked extensions appear under **In development**. Everything else, including Chrome Web Store installs, appears under **Published**. Selected extensions move to the top of their group when you aren't searching.
+- **The bridge.** It has its own blue card at the top. **Restart Bridge** reloads it from disk and shows progress until it's back. It can't be selected or turned off here, because the dashboard needs it to talk to Chrome.
+- **Two groups.** Other unpacked extensions appear under **In development**. Everything else, including Chrome Web Store installs, appears under **Published**. Selected extensions move to the top of their group when you aren't searching.
 - **Icons.** Each row shows the extension's own icon, or a blank tile if it doesn't have one.
 - **Recent starts.** The time beside **↻** shows how long ago an extension last started, for up to 24 hours. It counts restarts made in `chrome://extensions` as well as here; hover over it to see which. Starts caused by opening Chrome aren't counted.
 
@@ -55,7 +56,7 @@ The row under the filter shows which shortcuts work right now and what each one 
 
 ## Updating
 
-After pulling changes, restart the server, then click the reload button on **Ext Refresher Bridge** in `chrome://extensions`. The header reminds you if the bridge is too old to send icons.
+After pulling changes, restart the server, reload the dashboard, then click **Restart Bridge**. If you're coming from a bridge older than 1.2.0, reload it once in `chrome://extensions` instead; the header reminds you.
 
 ## How it works
 

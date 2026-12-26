@@ -9,12 +9,15 @@ const { randomUUID } = require('node:crypto');
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT || 4141);
 const UI = fs.readFileSync(path.join(__dirname, 'ui.html'));
+const RESTART_TIMEOUT_MS = 20_000;
 const ID_RE = /^[a-p]{32}$/;
 
 const state = {
   exts: [],
   selfId: '',
   lastSeen: 0,
+  boot: 0, // When the running bridge started; bridges before 1.2.0 don't send it.
+  restart: null, // { at, boot } while waiting for a new copy of the bridge.
   queue: [],
   inflight: new Map(),
   results: [],
@@ -116,8 +119,21 @@ function enqueue(type, ids, enabled) {
   return { queued: unique.length, skipped };
 }
 
+function finishRestart(error) {
+  state.restart = null;
+  state.results.unshift({
+    cid: randomUUID(),
+    type: 'bridge restart',
+    at: Date.now(),
+    results: [{ id: state.selfId, ok: !error, error }],
+  });
+}
+
 function sweep() {
   const now = Date.now();
+  if (state.restart && now - state.restart.at > RESTART_TIMEOUT_MS) {
+    finishRestart('the bridge did not come back; reload it in chrome://extensions');
+  }
   for (const [cid, cmd] of state.inflight) {
     if (now - cmd.queuedAt > 60_000) {
       state.inflight.delete(cid);
@@ -155,6 +171,8 @@ const server = http.createServer(async (req, res) => {
           online: Date.now() - state.lastSeen < 5000,
           lastSeen: state.lastSeen,
           selfId: state.selfId,
+          canRestart: !!state.boot,
+          restarting: !!state.restart,
         },
         exts: state.exts.map(withIcon),
         pending: state.queue.length + state.inflight.size,
@@ -173,6 +191,13 @@ const server = http.createServer(async (req, res) => {
       return res.end(icon.png);
     }
 
+    if (req.method === 'POST' && pathname === '/api/restart-bridge') {
+      if (Date.now() - state.lastSeen >= 5000) throw new Error('bridge offline');
+      if (!state.boot) throw new Error('reload the bridge once in chrome://extensions first');
+      state.restart ??= { at: Date.now(), boot: state.boot };
+      return json(res, 200, { ok: true });
+    }
+
     if (req.method === 'POST' && pathname === '/api/bridge') {
       const raw = await readBody(req);
       let body = {};
@@ -183,6 +208,8 @@ const server = http.createServer(async (req, res) => {
       }
       state.lastSeen = Date.now();
       if (typeof body.selfId === 'string') state.selfId = body.selfId;
+      state.boot = Number(body.boot) || 0;
+      if (state.restart && state.boot !== state.restart.boot) finishRestart();
       if (Array.isArray(body.exts)) state.exts = body.exts;
       if (Array.isArray(body.icons)) storeIcons(body.icons);
       if (Array.isArray(body.reports)) {
@@ -208,7 +235,9 @@ const server = http.createServer(async (req, res) => {
         .filter((ext) => ext.hasIcon && state.icons.get(ext.id)?.key !== iconKey(ext))
         .slice(0, 20)
         .map((ext) => ({ id: ext.id, key: iconKey(ext) }));
-      return json(res, 200, { ok: true, cmds, wantIcons });
+      // Let queued actions finish and report first, or their results would be lost.
+      const restart = !!state.restart && !state.inflight.size;
+      return json(res, 200, { ok: true, cmds, wantIcons, restart });
     }
 
     if ((req.method === 'POST' || req.method === 'GET') && (pathname === '/api/reload' || pathname === '/api/toggle')) {

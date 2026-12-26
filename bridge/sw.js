@@ -122,7 +122,7 @@ async function poll() {
   polling = true;
   try {
     const exts = await getExtensions();
-    const body = { selfId: chrome.runtime.id, exts, reports, icons };
+    const body = { selfId: chrome.runtime.id, boot: bootedAt, exts, reports, icons };
     const res = await fetch(`${BASE}/api/bridge`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -133,6 +133,8 @@ async function poll() {
     reports = [];
     icons = icons.filter((icon) => !body.icons.includes(icon));
     const data = await res.json();
+    // Reloads this extension from disk; onInstalled then starts the new copy polling.
+    if (data.restart) return chrome.runtime.reload();
     for (const cmd of data.cmds || []) {
       const results = await execute(cmd);
       reports.push({ cid: cmd.cid, type: cmd.type, results });
