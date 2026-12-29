@@ -90,6 +90,11 @@ async function getExtensions() {
 }
 
 async function execute(cmd) {
+  if (cmd.type === 'open-extensions') {
+    // Chrome has no API for loading a folder; the most we can do is open the page that can.
+    return [await chrome.tabs.create({ url: 'chrome://extensions/' })
+      .then(() => ({ ok: true }), (err) => ({ ok: false, error: String(err?.message || err) }))];
+  }
   const out = [];
   for (const id of cmd.ids) {
     try {
@@ -122,7 +127,7 @@ async function poll() {
   polling = true;
   try {
     const exts = await getExtensions();
-    const body = { selfId: chrome.runtime.id, boot: bootedAt, exts, reports, icons };
+    const body = { selfId: chrome.runtime.id, boot: bootedAt, canOpenExtensions: true, exts, reports, icons };
     const res = await fetch(`${BASE}/api/bridge`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

@@ -5,11 +5,13 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { inspectFolder } = require('./unpacked.js');
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT || 4141);
 const UI = fs.readFileSync(path.join(__dirname, 'ui.html'));
 const RESTART_TIMEOUT_MS = 20_000;
+const OPEN_TIMEOUT_MS = 10_000;
 const ID_RE = /^[a-p]{32}$/;
 
 const state = {
@@ -17,6 +19,7 @@ const state = {
   selfId: '',
   lastSeen: 0,
   boot: 0, // When the running bridge started; bridges before 1.2.0 don't send it.
+  canOpenExtensions: false, // Bridges before 1.3.0 can't open chrome://extensions.
   restart: null, // { at, boot } while waiting for a new copy of the bridge.
   queue: [],
   inflight: new Map(),
@@ -81,6 +84,16 @@ function originOk(req) {
   return origin === `http://${host}` || origin === `https://${host}`;
 }
 
+// Stricter than originOk: other extensions and rebound hostnames can't use these routes to probe the disk.
+function fromDashboard(req) {
+  const origin = req.headers.origin;
+  return !origin || origin === `http://${HOST}:${PORT}` || origin === `http://localhost:${PORT}`;
+}
+
+function bridgeOnline() {
+  return Date.now() - state.lastSeen < 5000;
+}
+
 function parseBool(value) {
   return value === true || value === 'true' || value === '1' || value === 'yes';
 }
@@ -129,7 +142,23 @@ function finishRestart(error) {
   });
 }
 
+// Forget unanswered requests, so a bridge that reconnects later doesn't open a tab out of nowhere.
+function expireOpens() {
+  const now = Date.now();
+  state.queue = state.queue.filter((cmd) => {
+    if (cmd.type !== 'open-extensions' || now - cmd.queuedAt <= OPEN_TIMEOUT_MS) return true;
+    state.results.unshift({
+      cid: cmd.cid,
+      type: cmd.type,
+      at: now,
+      results: [{ ok: false, error: 'no response from bridge' }],
+    });
+    return false;
+  });
+}
+
 function sweep() {
+  expireOpens();
   const now = Date.now();
   if (state.restart && now - state.restart.at > RESTART_TIMEOUT_MS) {
     finishRestart('the bridge did not come back; reload it in chrome://extensions');
@@ -141,7 +170,8 @@ function sweep() {
         cid,
         type: cmd.type,
         at: now,
-        results: cmd.ids.map((id) => ({ id, ok: false, error: 'no response from bridge' })),
+        results: (cmd.ids.length ? cmd.ids : [undefined])
+          .map((id) => ({ id, ok: false, error: 'no response from bridge' })),
       });
     }
   }
@@ -168,10 +198,11 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {
         ok: true,
         bridge: {
-          online: Date.now() - state.lastSeen < 5000,
+          online: bridgeOnline(),
           lastSeen: state.lastSeen,
           selfId: state.selfId,
           canRestart: !!state.boot,
+          canOpenExtensions: state.canOpenExtensions,
           restarting: !!state.restart,
         },
         exts: state.exts.map(withIcon),
@@ -192,10 +223,31 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && pathname === '/api/restart-bridge') {
-      if (Date.now() - state.lastSeen >= 5000) throw new Error('bridge offline');
+      if (!bridgeOnline()) throw new Error('bridge offline');
       if (!state.boot) throw new Error('reload the bridge once in chrome://extensions first');
       state.restart ??= { at: Date.now(), boot: state.boot };
       return json(res, 200, { ok: true });
+    }
+
+    if (req.method === 'POST' && (pathname === '/api/check-folder' || pathname === '/api/open-extensions')) {
+      if (!fromDashboard(req)) return json(res, 403, { ok: false, error: 'only the dashboard can do this' });
+      const raw = await readBody(req);
+      if (!bridgeOnline()) throw new Error('bridge offline');
+      if (pathname === '/api/check-folder') {
+        let body;
+        try {
+          body = JSON.parse(raw);
+        } catch {
+          throw new Error('invalid JSON body');
+        }
+        const folder = inspectFolder(body?.path);
+        const installed = state.exts.find((ext) => ext.id === folder.id);
+        return json(res, 200, { ok: true, folder, installed: installed?.installType });
+      }
+      if (!state.canOpenExtensions) throw new Error('restart the bridge to update it first');
+      const cid = randomUUID();
+      state.queue.push({ cid, type: 'open-extensions', ids: [], queuedAt: Date.now() });
+      return json(res, 200, { ok: true, cid });
     }
 
     if (req.method === 'POST' && pathname === '/api/bridge') {
@@ -209,6 +261,7 @@ const server = http.createServer(async (req, res) => {
       state.lastSeen = Date.now();
       if (typeof body.selfId === 'string') state.selfId = body.selfId;
       state.boot = Number(body.boot) || 0;
+      state.canOpenExtensions = body.canOpenExtensions === true;
       if (state.restart && state.boot !== state.restart.boot) finishRestart();
       if (Array.isArray(body.exts)) state.exts = body.exts;
       if (Array.isArray(body.icons)) storeIcons(body.icons);
@@ -225,6 +278,7 @@ const server = http.createServer(async (req, res) => {
         }
         state.results = state.results.slice(0, 20);
       }
+      expireOpens();
       const cmds = [];
       while (state.queue.length && cmds.length < 50) {
         const cmd = state.queue.shift();

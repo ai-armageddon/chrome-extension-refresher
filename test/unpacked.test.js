@@ -1,12 +1,14 @@
 'use strict';
 
 // Run with: node --test
-// Uses temporary folders only; it never talks to Chrome.
+// Uses temporary folders and its own port; it never talks to Chrome or a running dashboard.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const net = require('node:net');
+const { spawn } = require('node:child_process');
 const { inspectFolder } = require('../unpacked.js');
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ext-refresher-')));
@@ -55,4 +57,56 @@ test('rejects folders Chrome could not load', () => {
     [fixture({ ...valid, key: '!' }), /"key"/],
   ];
   for (const [input, error] of cases) assert.throws(() => inspectFolder(input), error);
+});
+
+test('server routes', async (t) => {
+  const port = await new Promise((resolve) => {
+    const probe = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port: free } = probe.address();
+      probe.close(() => resolve(free));
+    });
+  });
+  const server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+    env: { ...process.env, PORT: String(port) },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  t.after(() => server.kill());
+  await new Promise((resolve, reject) => {
+    server.stdout.once('data', resolve);
+    server.once('exit', () => reject(new Error('server exited')));
+  });
+
+  const base = `http://127.0.0.1:${port}`;
+  const post = async (route, body, headers = {}) => {
+    const res = await fetch(base + route, { method: 'POST', headers, body: JSON.stringify(body) });
+    return { status: res.status, ...(await res.json()) };
+  };
+  const dir = fixture(valid);
+  const { id } = inspectFolder(dir);
+
+  assert.equal((await post('/api/check-folder', { path: dir })).error, 'bridge offline');
+
+  await post('/api/bridge', { selfId: 'a'.repeat(32), boot: 1, exts: [] });
+  assert.match((await post('/api/open-extensions', {})).error, /restart the bridge/);
+  const checked = await post('/api/check-folder', { path: dir }, { origin: base });
+  assert.equal(checked.folder.id, id);
+  assert.equal(checked.installed, undefined);
+
+  for (const origin of ['https://example.com', `chrome-extension://${'b'.repeat(32)}`]) {
+    assert.equal((await post('/api/check-folder', { path: dir }, { origin })).status, 403);
+  }
+
+  const bridge = { selfId: 'a'.repeat(32), boot: 1, canOpenExtensions: true, exts: [{ id, installType: 'development' }] };
+  await post('/api/bridge', bridge);
+  assert.equal((await post('/api/check-folder', { path: dir })).installed, 'development');
+  const { cid } = await post('/api/open-extensions', {});
+  assert.deepEqual((await post('/api/bridge', bridge)).cmds, [{ cid, type: 'open-extensions', ids: [] }]);
+  await post('/api/bridge', { ...bridge, reports: [{ cid, results: [{ ok: false, error: 'no window' }] }] });
+  const { results } = await (await fetch(`${base}/api/state`)).json();
+  assert.equal(results[0].cid, cid);
+  assert.equal(results[0].results[0].error, 'no window');
+
+  // Existing actions still queue as before.
+  assert.equal((await post('/api/reload', { ids: [id] })).queued, 1);
+  assert.equal((await post('/api/bridge', bridge)).cmds[0].type, 'reload');
 });

@@ -197,6 +197,24 @@
   #commandList button:hover:not(:disabled), #commandList button:focus-visible { background: var(--raised); }
   #commandList button:focus-visible { outline-offset: -2px; }
   #commandList .empty { padding: 28px; }
+  #add {
+    width: min(520px, 92vw); padding: 20px; border-radius: 18px;
+    border: 1px solid var(--line); background: #1c1c1e; color: inherit;
+    box-shadow: 0 24px 80px rgb(0 0 0 / 60%);
+  }
+  #add::backdrop { background: rgb(0 0 0 / 55%); }
+  #add h2 { margin: 0 0 6px; font-size: 17px; font-weight: 600; letter-spacing: -.016em; }
+  #add p { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+  #add ol { margin: 0 0 14px; padding-left: 20px; font-size: 13px; }
+  #add li { margin: 6px 0; }
+  #add code { font: 12px ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere; user-select: all; }
+  #addForm { display: flex; gap: 8px; margin-bottom: 14px; }
+  #addPath { flex: 1; min-width: 0; background: var(--raised); }
+  #addStatus { overflow-wrap: anywhere; }
+  #addStatus:empty { display: none; }
+  #add #addStatus.err { color: var(--bad); }
+  #add #addStatus.good { color: var(--good); }
+  .actions { display: flex; gap: 8px; margin-bottom: 14px; }
   @media (max-width: 700px) {
     .id { display: none; }
     header, .bar, .hints, main { padding-inline: 14px; }
@@ -210,6 +228,7 @@
   <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path fill="#f5f5f7" d="M9.6 8.2a4.2 4.2 0 1 1 7.8 0H19a5 5 0 0 1 5 5v1.4a4.2 4.2 0 1 1 0 7.8V24a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5V13.2a5 5 0 0 1 5-5Z"/><g fill="none" stroke="#000" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M18.6 16.2a5.6 5.6 0 1 0 .5 3.6"/><path d="M19.2 12.9v3.7h-3.7"/></g></svg>
   <h1>ext-refresher</h1>
   <button id="openCommands" aria-haspopup="dialog">Actions</button>
+  <button id="openAdd" aria-haspopup="dialog">Add unpacked…</button>
   <span id="bridge" class="pill">Connecting…</span>
 </header>
 <div class="bar">
@@ -228,6 +247,27 @@
   <h2 id="commandTitle">Extension actions</h2>
   <input id="commandQuery" type="text" aria-label="Filter actions" placeholder="Type an action or extension name…" autocomplete="off" autofocus>
   <div id="commandList"></div>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+<dialog id="add" aria-labelledby="addTitle">
+  <h2 id="addTitle">Add an unpacked extension</h2>
+  <p>Chrome only loads a folder when you choose it yourself. This checks the folder, takes you to the right page, and tells you when Chrome has loaded it.</p>
+  <form id="addForm">
+    <input id="addPath" type="text" aria-label="Extension folder path" placeholder="Full path of the folder with manifest.json" autocomplete="off" spellcheck="false" autofocus>
+    <button class="primary">Check</button>
+  </form>
+  <div id="addSteps" hidden>
+    <ol>
+      <li>Open <code>chrome://extensions</code> in the profile that has the bridge.</li>
+      <li>Turn on <b>Developer mode</b> if it's off, then click <b>Load unpacked</b>.</li>
+      <li>Choose <code id="addFolder"></code><span id="addPickerTip"></span></li>
+    </ol>
+    <div class="actions">
+      <button id="addOpen" class="primary" type="button">Open chrome://extensions</button>
+      <button id="addCopy" type="button">Copy path</button>
+    </div>
+  </div>
+  <p id="addStatus" role="status"></p>
   <form method="dialog"><button>Close</button></form>
 </dialog>
 <footer>
@@ -605,7 +645,7 @@ function renderStatus(state) {
     const errs = latest.results.filter((item) => !item.ok);
     const okCount = latest.results.length - errs.length;
     let line = `${new Date(latest.at).toLocaleTimeString()} · ${latest.type}: ${okCount}/${latest.results.length} ok`;
-    if (errs.length) line += ' — ' + errs.map((item) => `${nameOf(item.id)}: ${item.error}`).join('; ');
+    if (errs.length) line += ' — ' + errs.map((item) => (item.id ? `${nameOf(item.id)}: ` : '') + item.error).join('; ');
     bits.push(line);
   }
   statusEl.textContent = bits.length ? bits.join(' · ') : 'Ready';
@@ -639,10 +679,12 @@ async function tick() {
     renderBridge();
     renderStatus(state);
     updateButtons();
+    updateAdd(state.results || []);
   } catch {
     if (online) {
       online = false;
       renderBridge();
+      updateAdd([]);
       updateButtons();
     }
   }
@@ -685,6 +727,7 @@ function renderCommands() {
       id: ext.id,
     });
   }
+  available.push({ label: 'Load unpacked extension…', run: showAdd, id: 'load-unpacked' });
   const matches = search(available, commandQuery.value, (command) => command.label,
     (command) => (command.target ? '' : command.id));
   for (const { label, run, id, target } of matches) {
@@ -729,6 +772,119 @@ commands.addEventListener('keydown', (event) => {
   }
 });
 
+const addDialog = $('#add');
+const addPath = $('#addPath');
+const addSteps = $('#addSteps');
+const addOpen = $('#addOpen');
+const addCopy = $('#addCopy');
+const addStatus = $('#addStatus');
+let adding = null; // The checked folder we're waiting for Chrome to report.
+let addCheck = 0; // Ignores answers to older checks.
+
+function setAddStatus(text, cls = '') {
+  if (addStatus.textContent !== text) addStatus.textContent = text;
+  addStatus.className = cls;
+}
+
+function resetAdd() {
+  adding = null;
+  addCheck++;
+  addSteps.hidden = true;
+  setAddStatus('');
+}
+
+function showAdd() {
+  resetAdd();
+  addDialog.showModal();
+  addPath.select();
+}
+
+async function postAdd(path, body) {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+async function checkFolder() {
+  resetAdd();
+  const check = addCheck;
+  try {
+    const { folder, installed } = await postAdd('/api/check-folder', { path: addPath.value });
+    if (check !== addCheck) return;
+    if (installed === 'development') return setAddStatus(`${folder.name} is already loaded. Refresh it from the list.`);
+    if (installed) {
+      return setAddStatus(`An installed extension already uses this folder's ID (${folder.id}). `
+        + 'Remove it in chrome://extensions before loading this copy.', 'err');
+    }
+    adding = { ...folder, known: new Set(exts.map((ext) => ext.id)), openCid: '', openError: '' };
+    $('#addFolder').textContent = folder.path;
+    addCopy.textContent = 'Copy path';
+    addSteps.hidden = false;
+    updateAdd([]);
+  } catch (err) {
+    if (check === addCheck) setAddStatus(`Error: ${err.message}`, 'err');
+  }
+}
+
+// Only Chrome's own extension list counts as success, never the steps being followed.
+function updateAdd(results) {
+  if (!adding) return;
+  addOpen.disabled = !online || !bridge.canOpenExtensions;
+  addOpen.title = online && !bridge.canOpenExtensions ? 'Click Restart Bridge to update the bridge first' : '';
+  if (!online) return setAddStatus("Bridge offline, so there's no way to tell whether Chrome loaded it.", 'err');
+  const loaded = exts.find((ext) => ext.id === adding.id);
+  if (loaded) {
+    setAddStatus(`Chrome loaded ${loaded.name} v${loaded.version}${loaded.enabled ? '.' : ", but it's turned off."}`, 'good');
+    adding = null;
+    addSteps.hidden = true;
+    return;
+  }
+  const opened = adding.openCid && results.find((result) => result.cid === adding.openCid);
+  if (opened) adding.openError = opened.results.find((item) => !item.ok)?.error || '';
+  if (adding.openError) {
+    return setAddStatus(`Couldn't open chrome://extensions: ${adding.openError}. Open it yourself; still watching.`, 'err');
+  }
+  const other = exts.find((ext) => ext.installType === 'development' && !adding.known.has(ext.id));
+  if (other) {
+    return setAddStatus(`Chrome added ${other.name}, but its ID isn't the one expected for this folder. `
+      + 'Check which folder you chose; still watching.', 'err');
+  }
+  setAddStatus(`${adding.name} v${adding.version} isn't loaded yet. Waiting for Chrome to list it…`);
+}
+
+$('#openAdd').addEventListener('click', showAdd);
+addDialog.addEventListener('close', resetAdd);
+addPath.addEventListener('input', resetAdd);
+$('#addForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  checkFolder();
+});
+addOpen.addEventListener('click', async () => {
+  const current = adding;
+  if (!current) return;
+  current.openCid = current.openError = '';
+  try {
+    current.openCid = (await postAdd('/api/open-extensions', {})).cid;
+  } catch (err) {
+    current.openError = err.message;
+  }
+  tick();
+});
+addCopy.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(adding.path);
+    addCopy.textContent = 'Copied';
+  } catch {
+    addCopy.textContent = "Couldn't copy";
+  }
+});
+if (isMac) $('#addPickerTip').textContent = ' (in the folder window, press ⇧⌘G to paste the path)';
+
 function runOnSelected(button) {
   if (!button.disabled) return button.click();
   statusEl.textContent = online ? 'Nothing selected.' : 'Bridge offline.';
@@ -770,7 +926,7 @@ filterEl.addEventListener('blur', () => {
 
 // Shift+Enter picks every result; Alt+Enter turns the picked ones on or off.
 document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Enter' || event.ctrlKey || event.metaKey || event.isComposing) return;
+  if (event.key !== 'Enter' || event.ctrlKey || event.metaKey || event.isComposing || addDialog.open) return;
   if (event.altKey === event.shiftKey || (event.shiftKey && commands.open)) return;
   event.preventDefault();
   if (event.repeat) return;
@@ -781,7 +937,7 @@ document.addEventListener('keydown', (event) => {
 
 document.addEventListener('keydown', (event) => {
   const combo = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-  if (!combo || event.altKey || event.shiftKey || event.isComposing || event.defaultPrevented) return;
+  if (!combo || event.altKey || event.shiftKey || event.isComposing || event.defaultPrevented || addDialog.open) return;
   const key = event.key.toLowerCase();
   if (key !== 'k' && key !== 'f' && key !== 'enter') return;
   event.preventDefault();
