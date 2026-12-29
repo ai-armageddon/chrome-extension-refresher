@@ -254,6 +254,7 @@
   <p>Chrome only loads a folder when you choose it yourself. This checks the folder, takes you to the right page, and tells you when Chrome has loaded it.</p>
   <form id="addForm">
     <input id="addPath" type="text" aria-label="Extension folder path" placeholder="Full path of the folder with manifest.json" autocomplete="off" spellcheck="false" autofocus>
+    <button id="addBrowse" type="button" hidden>Browse…</button>
     <button class="primary">Check</button>
   </form>
   <div id="addSteps" hidden>
@@ -658,6 +659,7 @@ async function tick() {
     const state = await res.json();
     bridge = state.bridge || {};
     online = !!bridge.online;
+    addBrowse.hidden = !state.canBrowse;
     const sig = JSON.stringify(state.exts) + '|' + state.pending + '|' + JSON.stringify((state.results || []).map((r) => r.cid));
     if (sig !== lastSig) {
       lastSig = sig;
@@ -774,12 +776,14 @@ commands.addEventListener('keydown', (event) => {
 
 const addDialog = $('#add');
 const addPath = $('#addPath');
+const addBrowse = $('#addBrowse');
 const addSteps = $('#addSteps');
 const addOpen = $('#addOpen');
 const addCopy = $('#addCopy');
 const addStatus = $('#addStatus');
 let adding = null; // The checked folder we're waiting for Chrome to report.
 let addCheck = 0; // Ignores answers to older checks.
+let browsing = null; // Cancels the open folder window.
 
 function setAddStatus(text, cls = '') {
   if (addStatus.textContent !== text) addStatus.textContent = text;
@@ -789,6 +793,7 @@ function setAddStatus(text, cls = '') {
 function resetAdd() {
   adding = null;
   addCheck++;
+  browsing?.abort();
   addSteps.hidden = true;
   setAddStatus('');
 }
@@ -799,11 +804,12 @@ function showAdd() {
   addPath.select();
 }
 
-async function postAdd(path, body) {
+async function postAdd(path, body, signal) {
   const res = await fetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal,
   });
   const data = await res.json();
   if (!data.ok) throw new Error(data.error || res.statusText);
@@ -828,6 +834,33 @@ async function checkFolder() {
     updateAdd([]);
   } catch (err) {
     if (check === addCheck) setAddStatus(`Error: ${err.message}`, 'err');
+  }
+}
+
+// The server opens the system's folder window, because the browser's own picker hides the full path.
+async function browseFolder() {
+  const current = browsing = new AbortController();
+  addBrowse.disabled = true;
+  addBrowse.textContent = 'Choosing…';
+  let picked;
+  let error;
+  try {
+    picked = (await postAdd('/api/choose-folder', {}, current.signal)).path;
+  } catch (err) {
+    error = err;
+  }
+  browsing = null;
+  addBrowse.disabled = false;
+  addBrowse.textContent = 'Browse…';
+  if (current.signal.aborted) return;
+  if (error) {
+    resetAdd();
+    setAddStatus(`Error: ${error.message}`, 'err');
+  } else if (picked) {
+    addPath.value = picked;
+    checkFolder();
+  } else if (!adding) {
+    setAddStatus('No folder chosen. If macOS showed an error, try Browse again or paste the path.');
   }
 }
 
@@ -860,6 +893,7 @@ function updateAdd(results) {
 $('#openAdd').addEventListener('click', showAdd);
 addDialog.addEventListener('close', resetAdd);
 addPath.addEventListener('input', resetAdd);
+addBrowse.addEventListener('click', browseFolder);
 $('#addForm').addEventListener('submit', (event) => {
   event.preventDefault();
   checkFolder();

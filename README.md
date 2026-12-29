@@ -58,9 +58,11 @@ The row under the filter shows which shortcuts work right now and what each one 
 
 Chrome doesn't let a web page or an extension load a folder, so ext-refresher can't do this step for you. It handles what comes before and after:
 
-1. Click **Add unpacked…**, paste the full path of the folder that contains `manifest.json`, and click **Check**. This catches a missing folder or a broken manifest and works out which ID Chrome will give the extension.
+1. Click **Add unpacked…**, then **Browse…** to choose the folder that contains `manifest.json`. You can also paste its full path and click **Check**. This catches a missing folder or a broken manifest and works out which ID Chrome will give the extension.
 2. Click **Open chrome://extensions**. Turn on **Developer mode** if it's off, click **Load unpacked**, and choose the folder. **Copy path** helps here: on macOS, press ⇧⌘G in the folder window and paste.
 3. Go back to the dashboard. It says the extension is loaded only once Chrome lists that ID.
+
+Browse only checks the folder; it doesn't load it, so you choose it once more in Chrome. The window is opened by the local server, because browsers don't tell a page the full path of a chosen folder. Browse is macOS only; on other systems, paste the path.
 
 What it can't do:
 

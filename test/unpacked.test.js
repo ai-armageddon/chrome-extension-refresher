@@ -66,7 +66,21 @@ test('server routes', async (t) => {
       probe.close(() => resolve(free));
     });
   });
-  const server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
+  // Stands in for the macOS folder window: answers from a file, or stays open until killed if there isn't one.
+  const answer = path.join(root, 'answer.json');
+  const killed = path.join(root, 'killed');
+  const stub = path.join(root, 'stub.js');
+  fs.writeFileSync(stub, `
+    const fs = require('node:fs');
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    require('node:child_process').execFile = (cmd, args, { signal }, done) => {
+      if (fs.existsSync(${JSON.stringify(answer)})) return done(null, fs.readFileSync(${JSON.stringify(answer)}, 'utf8'));
+      signal.addEventListener('abort', () => {
+        fs.writeFileSync(${JSON.stringify(killed)}, '');
+        done(new Error('aborted'));
+      });
+    };`);
+  const server = spawn(process.execPath, ['-r', stub, path.join(__dirname, '..', 'server.js')], {
     env: { ...process.env, PORT: String(port) },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -105,6 +119,24 @@ test('server routes', async (t) => {
   const { results } = await (await fetch(`${base}/api/state`)).json();
   assert.equal(results[0].cid, cid);
   assert.equal(results[0].results[0].error, 'no window');
+
+  const choose = (origin) => post('/api/choose-folder', {}, origin ? { origin } : {});
+  for (const origin of [undefined, 'null', 'https://example.com', `chrome-extension://${'b'.repeat(32)}`]) {
+    assert.equal((await choose(origin)).status, 403);
+  }
+  fs.writeFileSync(answer, JSON.stringify(dir));
+  assert.equal((await choose(base)).path, dir);
+  fs.writeFileSync(answer, 'null');
+  assert.equal((await choose(base)).path, null);
+  fs.rmSync(answer);
+  const leaving = new AbortController();
+  const waiting = fetch(`${base}/api/choose-folder`, { method: 'POST', headers: { origin: base }, signal: leaving.signal });
+  waiting.catch(() => {});
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.match((await choose(base)).error, /already open/);
+  leaving.abort();
+  for (let i = 0; i < 40 && !fs.existsSync(killed); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(fs.existsSync(killed));
 
   // Existing actions still queue as before.
   assert.equal((await post('/api/reload', { ids: [id] })).queued, 1);

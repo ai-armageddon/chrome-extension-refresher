@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { inspectFolder } = require('./unpacked.js');
+const { canBrowse, chooseFolder } = require('./picker.js');
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.PORT || 4141);
@@ -205,6 +206,7 @@ const server = http.createServer(async (req, res) => {
           canOpenExtensions: state.canOpenExtensions,
           restarting: !!state.restart,
         },
+        canBrowse,
         exts: state.exts.map(withIcon),
         pending: state.queue.length + state.inflight.size,
         results: state.results.slice(0, 8),
@@ -227,6 +229,17 @@ const server = http.createServer(async (req, res) => {
       if (!state.boot) throw new Error('reload the bridge once in chrome://extensions first');
       state.restart ??= { at: Date.now(), boot: state.boot };
       return json(res, 200, { ok: true });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/choose-folder') {
+      // Browsers always send an Origin with a POST, so this only opens a window for the dashboard.
+      if (!req.headers.origin || !fromDashboard(req)) {
+        return json(res, 403, { ok: false, error: 'only the dashboard can do this' });
+      }
+      // Closing the dialog or the tab closes the folder window too.
+      const gone = new AbortController();
+      res.on('close', () => gone.abort());
+      return json(res, 200, { ok: true, path: await chooseFolder(gone.signal) });
     }
 
     if (req.method === 'POST' && (pathname === '/api/check-folder' || pathname === '/api/open-extensions')) {
