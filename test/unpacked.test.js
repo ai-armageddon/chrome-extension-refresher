@@ -55,6 +55,8 @@ test('rejects folders Chrome could not load', () => {
     [fixture({ ...valid, manifest_version: 2 }), /"manifest_version": 3/],
     [fixture({ ...valid, theme: {} }), /theme/],
     [fixture({ ...valid, key: '!' }), /"key"/],
+    [fixture({ ...valid, key: 'abc' }), /"key"/],
+    [fixture('/* '.repeat(300_000)), /not valid JSON/],
   ];
   for (const [input, error] of cases) assert.throws(() => inspectFolder(input), error);
 });

@@ -20,14 +20,14 @@ function extensionId(dir, key) {
     return idFrom(Buffer.from(dir.replace(/^[a-z]:/, (drive) => drive.toUpperCase()), 'utf16le'));
   }
   const base64 = typeof key === 'string' ? key.replace(/-----[^-]+-----/g, '').replace(/\s/g, '') : '';
-  if (!base64 || !/^[A-Za-z0-9+/]+=*$/.test(base64)) throw new Error('manifest.json has an invalid "key"');
+  if (!base64 || base64.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) throw new Error('manifest.json has an invalid "key"');
   return idFrom(Buffer.from(base64, 'base64'));
 }
 
 // Chrome allows comments in manifest.json; JSON.parse doesn't.
 function parseManifest(text) {
   const bare = text.replace(/^\uFEFF/, '')
-    .replace(/"(?:\\.|[^"\\])*"|\/\/.*|\/\*[\s\S]*?\*\//g, (part) => (part[0] === '"' ? part : ' '));
+    .replace(/"(?:\\.|[^"\\])*"|\/\/.*|\/\*[\s\S]*?(?:\*\/|$)/g, (part) => (part[0] === '"' ? part : ' '));
   let manifest;
   try {
     manifest = JSON.parse(bare);
